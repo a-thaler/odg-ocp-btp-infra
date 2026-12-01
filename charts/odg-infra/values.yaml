@@ -261,3 +261,55 @@ postgres:
     day_of_week: Sunday
     duration: 1
     start_hour_utc: 4
+
+# ---------------------------------------------------------------------------------------
+# Kyma runtime on SAP Cloud Infrastructure (SCI), plan sap-converged-cloud. An alternative
+# cluster target to the Gardener shoots above: when enabled, the chart renders a kymaruntime
+# Entitlement (btp-services/kyma-entitlement.yaml) and a KymaEnvironment (kyma/
+# kyma-environment.yaml). The cluster kubeconfig lands in the connection secret
+# "<subaccount.name>-kyma-kubeconfig" (key: kubeconfig) in secrets.outputNamespace.
+# The global account must hold quota for kymaruntime / sap-converged-cloud.
+# ---------------------------------------------------------------------------------------
+kyma:
+  enabled: false
+  # Entitlement plan and how many Kyma environments the subaccount may run.
+  plan: "sap-converged-cloud"
+  amount: 1
+  # deletionPolicy for the KymaEnvironment managed resource (Delete removes the real cluster).
+  deletionPolicy: Delete
+  # Cluster name (BTP cockpit). Empty -> "<subaccount.name>-kyma".
+  name: ""
+  # Connection secret holding the cluster kubeconfig. Empty -> "<subaccount.name>-kyma-kubeconfig".
+  connectionSecretName: ""
+  # SCI provisioning parameters. region is REQUIRED when kyma.enabled.
+  region: ""              # REQUIRED (landscape), e.g. eu-de-2
+  machineType: ""         # provider VM type for the default worker pool, e.g. g_c8_m32
+  autoScalerMin: 1
+  autoScalerMax: 3
+  # Kyma modules. A custom list is used (oneOf default|list); telemetry is NOT a default module
+  # so it is pinned explicitly together with the three defaults (istio, api-gateway,
+  # btp-operator). Trim entries to slim the cluster; each entry: {name, channel?,
+  # customResourcePolicy?}. Empty list renders no modules.
+  modules:
+    - name: istio
+    - name: api-gateway
+    - name: btp-operator
+    - name: telemetry
+  # Kyma cluster OIDC (provisioning parameter). Issuer derives from ias.tenantHost; clientID
+  # defaults to shootOidc.clientID so the same manual IAS OIDC application serves shoots and
+  # Kyma. OIDC only authenticates: bind "<groupsPrefix><IAS group>" in RBAC or set administrators.
+  oidc:
+    enabled: false
+    # Override the issuer instead of deriving https://<ias.tenantHost> (no trailing slash:
+    # IAS advertises its issuer without one and the apiserver matches the token "iss" exactly).
+    issuerUrl: ""
+    # IAS OIDC application client id (token audience). Empty -> shootOidc.clientID.
+    clientID: ""
+    usernameClaim: "email"
+    usernamePrefix: "ias:"
+    groupsClaim: "groups"
+    groupsPrefix: "ias:"
+    signingAlgs:
+      - RS256
+  # Cluster administrators (kyma-admin). Replaces the shoot RBAC bootstrap.
+  administrators: []
