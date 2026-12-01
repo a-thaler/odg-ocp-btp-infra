@@ -312,7 +312,8 @@ kyma:
     - name: telemetry
   # Kyma cluster OIDC (provisioning parameter). Issuer derives from ias.tenantHost; clientID
   # defaults to shootOidc.clientID so the same manual IAS OIDC application serves shoots and
-  # Kyma. OIDC only authenticates: bind "<groupsPrefix><IAS group>" in RBAC or set administrators.
+  # Kyma. OIDC only authenticates: grant access via kyma.administrators, or bind the IAS group
+  # name directly in RBAC (no prefix, see groupsPrefix below).
   oidc:
     enabled: false
     # Override the issuer instead of deriving https://<ias.tenantHost> (no trailing slash:
@@ -321,9 +322,15 @@ kyma:
     # IAS OIDC application client id (token audience). Empty -> shootOidc.clientID.
     clientID: ""
     usernameClaim: "email"
-    usernamePrefix: "ias:"
+    # "-" = no prefix (Kyma sentinel). kyma.administrators entries are matched against the RAW
+    # username, so it must NOT be prefixed or the cluster-admin binding won't match. email is
+    # globally unique, so dropping the prefix is safe.
+    usernamePrefix: "-"
     groupsClaim: "groups"
-    groupsPrefix: "ias:"
+    # "-" = no prefix. The IAS group name surfaces verbatim in Kubernetes (e.g. "kyma-admins"),
+    # so bind that exact name in RBAC. (A prefix is only needed to avoid clashing with built-in
+    # groups like system:*; keep IAS group names clear of those.)
+    groupsPrefix: "-"
     signingAlgs:
       - RS256
   # Cluster administrators (kyma-admin). Replaces the shoot RBAC bootstrap.
