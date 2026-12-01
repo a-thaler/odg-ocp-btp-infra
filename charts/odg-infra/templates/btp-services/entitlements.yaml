@@ -15,12 +15,18 @@ spec:
 {{- end }}
 ---
 {{- if .Values.kyma.enabled }}
+{{- /* amount = number of KymaEnvironments to provision. Defaults to len(kyma.environments)
+       (min 1 for the legacy single-env case), but never below the explicit kyma.amount. */ -}}
+{{- $envCount := len (.Values.kyma.environments | default list) }}
+{{- $envCount = max $envCount 1 }}
+{{- $amount := max (int .Values.kyma.amount) $envCount }}
 # Kyma runtime entitlement on SAP Cloud Infrastructure (SCI), plan sap-converged-cloud.
-# The subaccount must be entitled before the KymaEnvironment (kyma/kyma-environment.yaml) can
+# The subaccount must be entitled before any KymaEnvironment (kyma/kyma-environment.yaml) can
 # provision. There is no separate compute/storage SKU as with postgres: the single kymaruntime
-# plan entitlement governs the environment. `amount` is how many Kyma environments the
-# subaccount may run. The GLOBAL ACCOUNT must hold quota for kymaruntime/sap-converged-cloud,
-# otherwise the Entitlement fails to sync (quota error).
+# plan entitlement governs the environments. `amount` is how many Kyma environments the
+# subaccount may run, sized to the kyma.environments[] count (or kyma.amount if larger). The
+# GLOBAL ACCOUNT must hold quota for kymaruntime/sap-converged-cloud, else the Entitlement
+# fails to sync (quota error).
 apiVersion: account.btp.sap.crossplane.io/v1alpha1
 kind: Entitlement
 metadata:
@@ -29,7 +35,7 @@ spec:
   forProvider:
     serviceName: kymaruntime
     servicePlanName: {{ .Values.kyma.plan | quote }}
-    amount: {{ .Values.kyma.amount }}
+    amount: {{ $amount }}
     subaccountRef:
       name: {{ include "odg-infra.subaccountRef" . }}
   providerConfigRef:

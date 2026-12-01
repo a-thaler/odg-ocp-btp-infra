@@ -264,25 +264,40 @@ postgres:
 
 # ---------------------------------------------------------------------------------------
 # Kyma runtime on SAP Cloud Infrastructure (SCI), plan sap-converged-cloud. An alternative
-# cluster target to the Gardener shoots above: when enabled, the chart renders a kymaruntime
-# Entitlement (btp-services/kyma-entitlement.yaml) and a KymaEnvironment (kyma/
-# kyma-environment.yaml). The cluster kubeconfig lands in the connection secret
-# "<subaccount.name>-kyma-kubeconfig" (key: kubeconfig) in secrets.outputNamespace.
-# The global account must hold quota for kymaruntime / sap-converged-cloud.
+# cluster target to the Gardener shoots above. When enabled, the chart renders a single
+# kymaruntime Entitlement (sized to the number of environments) plus one KymaEnvironment per
+# entry in kyma.environments[]. Each environment's kubeconfig lands in a connection secret
+# "<env-name>-kubeconfig" (key: kubeconfig) in secrets.outputNamespace. The global account
+# must hold quota for kymaruntime / sap-converged-cloud (amount >= number of environments).
+#
+# Multiple environments: list them under kyma.environments[]. Each entry needs a unique `name`
+# and may override any default below (region, machineType, autoScalerMin/Max, modules, oidc,
+# administrators, plan, deletionPolicy, connectionSecretName). Fields omitted on an entry fall
+# back to the kyma.* defaults. With no environments[] a single environment named
+# "<subaccount.name>-kyma" is created from the defaults (legacy behaviour).
 # ---------------------------------------------------------------------------------------
 kyma:
   enabled: false
-  # Entitlement plan and how many Kyma environments the subaccount may run.
+  # One KymaEnvironment per entry; each needs a unique name. Example:
+  #   environments:
+  #     - name: odg-kyma-dev-1
+  #     - name: odg-kyma-dev-2
+  #       region: eu-de-1              # per-env override of any default below
+  #       machineType: g_c16_m64
+  #       autoScalerMax: 5
+  environments: []
+  # ----- defaults applied to every environment unless overridden per entry -----
+  # Entitlement plan; amount is derived from len(environments) but never below kyma.amount.
   plan: "sap-converged-cloud"
   amount: 1
-  # deletionPolicy for the KymaEnvironment managed resource (Delete removes the real cluster).
+  # deletionPolicy for the KymaEnvironment managed resources (Delete removes the real cluster).
   deletionPolicy: Delete
-  # Cluster name (BTP cockpit). Empty -> "<subaccount.name>-kyma".
-  name: ""
-  # Connection secret holding the cluster kubeconfig. Empty -> "<subaccount.name>-kyma-kubeconfig".
-  connectionSecretName: ""
-  # SCI provisioning parameters. region is REQUIRED when kyma.enabled.
-  region: ""              # REQUIRED (landscape), e.g. eu-de-2
+  # connectionSecretName: set this only to override an entry's kubeconfig secret name; the
+  # default per environment is "<env-name>-kubeconfig". (A per-landscape default here is rarely
+  # useful with multiple environments, so it is normally left unset / per entry.)
+  # SCI provisioning parameter defaults (override per entry). region is REQUIRED (on the entry
+  # or here) for every environment.
+  region: ""              # e.g. eu-de-2
   machineType: ""         # provider VM type for the default worker pool, e.g. g_c8_m32
   autoScalerMin: 1
   autoScalerMax: 3

@@ -1,5 +1,23 @@
 {{- if .Values.kyma.enabled }}
-{{- $kyma := .Values.kyma }}
+{{- $defaults := .Values.kyma }}
+{{- $root := . }}
+{{- /* Environment list: kyma.environments[] (one KymaEnvironment each). Each entry needs a
+       unique `name`; every other field falls back to the kyma.* defaults. With no
+       environments[] a single environment "<subaccount>-kyma" is created (legacy behaviour). */ -}}
+{{- $envs := .Values.kyma.environments }}
+{{- if not $envs }}
+{{- $envs = list (dict "name" (printf "%s-kyma" .Values.subaccount.name)) }}
+{{- end }}
+{{- $seen := dict }}
+{{- range $envs }}
+{{- $env := . }}
+{{- $name := required "each kyma.environments[] entry needs a name" $env.name }}
+{{- if hasKey $seen $name }}{{ fail (printf "duplicate kyma environment name %q" $name) }}{{- end }}
+{{- $_ := set $seen $name true }}
+{{- $region := $env.region | default $defaults.region }}
+{{- $modules := $env.modules | default $defaults.modules }}
+{{- $admins := $env.administrators | default $defaults.administrators }}
+{{- $oidcEnabled := dig "oidc" "enabled" $defaults.oidc.enabled $env }}
 # Kyma runtime environment on SAP Cloud Infrastructure (SCI). The BTP provider provisions a
 # managed Kyma cluster as a BTP environment instance (the Kyma analogue of a Gardener Shoot).
 # KymaEnvironment is cluster-scoped (Crossplane v2); its external-name is the environment
@@ -7,27 +25,26 @@
 # kubeconfig is written to the `kubeconfig` key of the connection secret below (the "binding").
 #
 # provider-btp CRD: environment.btp.sap.crossplane.io/v1alpha1 KymaEnvironment.
-# Note: Kyma OIDC is a provisioning parameter (no Structured-Authentication ConfigMap like a
-# shoot). The issuer reuses ias.tenantHost; clientID defaults to shootOidc.clientID so the same
-# IAS OIDC application serves both shoots and Kyma. OIDC only authenticates: bind the IAS group
-# ("{{ $kyma.oidc.groupsPrefix }}<group>") in RBAC, or list admins under parameters.administrators.
+# Kyma OIDC is a provisioning parameter (no Structured-Authentication ConfigMap like a shoot).
+# OIDC only authenticates: bind the IAS group in RBAC, or list admins under administrators.
+---
 apiVersion: environment.btp.sap.crossplane.io/v1alpha1
 kind: KymaEnvironment
 metadata:
-  name: {{ .Values.subaccount.name }}-kyma
+  name: {{ $name }}
 spec:
-  deletionPolicy: {{ $kyma.deletionPolicy }}
+  deletionPolicy: {{ $env.deletionPolicy | default $defaults.deletionPolicy }}
   forProvider:
-    planName: {{ $kyma.plan | quote }}
-    name: {{ $kyma.name | default (printf "%s-kyma" .Values.subaccount.name) }}
+    planName: {{ ($env.plan | default $defaults.plan) | quote }}
+    name: {{ $name }}
     parameters:
-      region: {{ required "kyma.region is required when kyma.enabled" $kyma.region | quote }}
-      {{- with $kyma.machineType }}
+      region: {{ required (printf "kyma environment %q needs a region (set on the entry or kyma.region)" $name) $region | quote }}
+      {{- with ($env.machineType | default $defaults.machineType) }}
       machineType: {{ . | quote }}
       {{- end }}
-      autoScalerMin: {{ $kyma.autoScalerMin }}
-      autoScalerMax: {{ $kyma.autoScalerMax }}
-      {{- with $kyma.modules }}
+      autoScalerMin: {{ $env.autoScalerMin | default $defaults.autoScalerMin }}
+      autoScalerMax: {{ $env.autoScalerMax | default $defaults.autoScalerMax }}
+      {{- with $modules }}
       modules:
         list:
           {{- range . }}
@@ -40,32 +57,33 @@ spec:
             {{- end }}
           {{- end }}
       {{- end }}
-      {{- if $kyma.oidc.enabled }}
+      {{- if $oidcEnabled }}
       oidc:
-        issuerURL: {{ $kyma.oidc.issuerUrl | default (printf "https://%s" (include "odg-infra.ias.tenantHost" .)) | quote }}
-        clientID: {{ required "kyma.oidc.clientID (or shootOidc.clientID) is required when kyma.oidc.enabled" ($kyma.oidc.clientID | default .Values.shootOidc.clientID) | quote }}
-        usernameClaim: {{ $kyma.oidc.usernameClaim | quote }}
-        usernamePrefix: {{ $kyma.oidc.usernamePrefix | quote }}
-        groupsClaim: {{ $kyma.oidc.groupsClaim | quote }}
-        groupsPrefix: {{ $kyma.oidc.groupsPrefix | quote }}
+        issuerURL: {{ (dig "oidc" "issuerUrl" $defaults.oidc.issuerUrl $env) | default (printf "https://%s" (include "odg-infra.ias.tenantHost" $root)) | quote }}
+        clientID: {{ required (printf "kyma environment %q oidc needs a clientID (entry/kyma.oidc.clientID or shootOidc.clientID)" $name) ((dig "oidc" "clientID" $defaults.oidc.clientID $env) | default $root.Values.shootOidc.clientID) | quote }}
+        usernameClaim: {{ (dig "oidc" "usernameClaim" $defaults.oidc.usernameClaim $env) | quote }}
+        usernamePrefix: {{ (dig "oidc" "usernamePrefix" $defaults.oidc.usernamePrefix $env) | quote }}
+        groupsClaim: {{ (dig "oidc" "groupsClaim" $defaults.oidc.groupsClaim $env) | quote }}
+        groupsPrefix: {{ (dig "oidc" "groupsPrefix" $defaults.oidc.groupsPrefix $env) | quote }}
         signingAlgs:
-          {{- range $kyma.oidc.signingAlgs }}
+          {{- range (dig "oidc" "signingAlgs" $defaults.oidc.signingAlgs $env) }}
           - {{ . | quote }}
           {{- end }}
       {{- end }}
-      {{- with $kyma.administrators }}
+      {{- with $admins }}
       administrators:
         {{- range . }}
         - {{ . }}
         {{- end }}
       {{- end }}
   subaccountRef:
-    name: {{ include "odg-infra.subaccountRef" . }}
+    name: {{ include "odg-infra.subaccountRef" $root }}
   cloudManagementRef:
-    name: {{ .Values.subaccount.name }}
+    name: {{ $root.Values.subaccount.name }}
   writeConnectionSecretToRef:
-    name: {{ $kyma.connectionSecretName | default (printf "%s-kyma-kubeconfig" .Values.subaccount.name) }}
-    namespace: {{ .Values.secrets.outputNamespace }}
+    name: {{ $env.connectionSecretName | default (printf "%s-kubeconfig" $name) }}
+    namespace: {{ $root.Values.secrets.outputNamespace }}
   providerConfigRef:
-    name: {{ include "odg-infra.providerConfigName" . }}
+    name: {{ include "odg-infra.providerConfigName" $root }}
+{{- end }}
 {{- end }}
